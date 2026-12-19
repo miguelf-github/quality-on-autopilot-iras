@@ -1,0 +1,11 @@
+# secrets
+.env
+
+# personal settings, holdings, tickets and reports stay local
+config.*.json
+data/
+
+# Python and local tooling
+__pycache__/
+*.pyc
+.claude/

@@ -1,0 +1,225 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = []
+# ///
+"""Tests for the money rules and setup. No network or keys needed.
+
+Run:  uv run tests/test_rules.py
+"""
+import copy
+import json
+import os
+import sys
+import tempfile
+import unittest
+from datetime import date, datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+import bot
+import setup_wizard as wizard
+
+TODAY = datetime.now(timezone.utc).date()
+ROTH = json.loads((REPO / "profiles" / "roth.json").read_text(encoding="utf-8"))
+PASS = {"reviewed": TODAY.isoformat(), **dict.fromkeys(bot.REVIEW_CHECKS, True)}
+
+
+def config(reviewed=True, **changes):
+    cfg = {**copy.deepcopy(ROTH), "valuations": {}, **changes}
+    if reviewed:
+        for v in cfg["stocks"]["list"].values():
+            v.update(PASS)
+    return cfg
+
+
+class FakeApi(bot.Alpaca):
+    base = bot.PAPER_URL
+
+    def __init__(self, cash="1000", is_open=True, open_orders=(), holdings=None):
+        self.cash, self.is_open, self.open_orders = cash, is_open, list(open_orders)
+        self.held, self.sent = holdings or {}, []
+
+    def call(self, path, body=None, **params):
+        if body:
+            self.sent.append(body)
+            return {"id": "x"}
+        return {"/v2/account": {"cash": self.cash, "buying_power": "99999"},
+                "/v2/positions": [{"symbol": s, "market_value": v} for s, v in self.held.items()],
+                "/v2/orders": self.open_orders, "/v2/clock": {"is_open": self.is_open}}[path]
+
+
+def go(api, cfg, execute=True, **kw):
+    lines = []
+    with mock.patch.object(bot, "log"):
+        bot.run(cfg, api, execute, out=lambda x="": lines.append(str(x)), **kw)
+    return "\n".join(lines)
+
+
+def bought(api):
+    return {o["symbol"]: float(o["notional"]) for o in api.sent}
+
+
+class Tests(unittest.TestCase):
+    def test_roth_mix(self):
+        bot.validate(ROTH)
+        funds, stocks = bot.base_weights(ROTH)
+        self.assertEqual(funds, {"SPYM": .25, "SCHD": .20, "QQQM": .15, "VIG": .15, "AVUV": .05, "ENFR": .05})
+        self.assertAlmostEqual(sum(stocks.values()), .15)
+        self.assertIsNone(ROTH["max_per_run"])
+        self.assertIs(ROTH["drip"], True)
+
+    def test_traditional_needs_weights_first(self):
+        cfg = json.loads((REPO / "profiles" / "traditional.json").read_text(encoding="utf-8"))
+        with self.assertRaisesRegex(bot.BotError, "no weights"):
+            bot.validate(cfg)
+
+    def test_only_paper_orders_are_possible(self):
+        self.assertNotIn("https://api.alpaca.markets", (REPO / "bot.py").read_text(encoding="utf-8"))
+        self.assertEqual(bot.Alpaca({"ALPACA_API_KEY": "k", "ALPACA_SECRET_KEY": "s"}).base, bot.PAPER_URL)
+
+    def test_first_buy_follows_targets(self):
+        api = FakeApi(cash="1005")
+        go(api, config())
+        got = bought(api)
+        self.assertAlmostEqual(got["SPYM"], 250, delta=.02)
+        self.assertAlmostEqual(got["O"], 45, delta=.02)
+        self.assertAlmostEqual(sum(got.values()), 1000, delta=.12)
+        self.assertEqual({o["side"] for o in api.sent}, {"buy"})
+
+    def test_unreviewed_or_failed_stocks_are_not_bought(self):
+        api = FakeApi()
+        go(api, config(reviewed=False))
+        self.assertEqual(set(bought(api)), set(ROTH["targets"]))
+        self.assertAlmostEqual(sum(bought(api).values()), 995, delta=.1)
+        cfg = config()
+        cfg["stocks"]["list"]["MAIN"]["dividend_covered"] = False
+        cfg["stocks"]["list"]["O"]["reviewed"] = "2020-01-01"
+        api = FakeApi()
+        go(api, cfg)
+        self.assertFalse({"MAIN", "O"} & set(bought(api)))
+        self.assertAlmostEqual(bought(api)["MAA"], 995 * .03, delta=.05)  # doesn't inherit their share
+
+    def test_cap_holds_even_when_a_stock_looks_very_cheap(self):
+        v = {"yield": 12, "normal_yield": 4, "as_of": TODAY.isoformat()}
+        cfg = config(valuations={"O": v, "SPYM": {"pe": 20, "normal_pe": 20, "as_of": TODAY.isoformat()}})
+        api = FakeApi(cash="1005")
+        go(api, cfg)
+        self.assertLessEqual(bought(api)["O"], 50.01)
+        self.assertGreater(bought(api)["O"], 45)
+
+    def test_old_or_future_valuations(self):
+        old = {"SPYM": {"pe": 1, "normal_pe": 2, "as_of": "2020-01-01"}}
+        self.assertEqual(bot.cheapness(old, ["SPYM"], 45, TODAY)[0], {})
+        with self.assertRaises(bot.BotError):
+            bot.cheapness({"SPYM": {"pe": 1, "normal_pe": 2, "as_of": "2999-01-01"}}, ["SPYM"], 45, TODAY)
+
+    def test_bad_weights_are_refused(self):
+        for change in ({"SPYM": .5}, {"SPYM": -.1}):
+            cfg = config()
+            cfg["targets"].update(change)
+            with self.assertRaises(bot.BotError):
+                go(FakeApi(), cfg)
+        cfg = config()
+        cfg["stocks"]["target"], cfg["targets"]["SPYM"] = .20, .20  # O would be 6%
+        with self.assertRaisesRegex(bot.BotError, "more than 5%"):
+            go(FakeApi(), cfg)
+
+    def test_rebalance_sells_only_what_is_far_above_target(self):
+        base = {s: w * 10000 for s, w in {**bot.base_weights(ROTH)[0], **bot.base_weights(ROTH)[1]}.items()}
+        slightly = {**base, "QQQM": base["QQQM"] * 1.1}
+        far = {**base, "QQQM": base["QQQM"] * 2}
+        for holdings, rebalance, sells in ((slightly, True, False), (far, False, False), (far, True, True)):
+            api = FakeApi(cash="5", holdings=holdings)
+            go(api, config(), rebalance=rebalance)
+            self.assertEqual([o["symbol"] for o in api.sent if o["side"] == "sell"], ["QQQM"] if sells else [])
+            if sells:  # back to target, and no buys until the sells fill
+                self.assertAlmostEqual(3000 - float(api.sent[0]["notional"]), 11500 * .15, delta=.02)
+                self.assertEqual(len(api.sent), 1)
+
+    def test_safety_stops(self):
+        for api in (FakeApi(is_open=False), FakeApi(open_orders=[{"symbol": "SPYM"}])):
+            with self.assertRaises(bot.BotError):
+                go(api, config())
+            self.assertEqual(api.sent, [])
+        for cash in ("-50", "0", "5"):  # never borrows
+            api = FakeApi(cash=cash)
+            go(api, config())
+            self.assertEqual(api.sent, [])
+        api = FakeApi()
+        go(api, config(), execute=False)
+        go(api, config(), execute=False, simulate=500)
+        self.assertEqual(api.sent, [])
+
+    def test_optional_limit(self):
+        api = FakeApi(cash="2005")
+        self.assertIn("$1,500.00 is waiting", go(api, config(max_per_run=500)))
+        self.assertAlmostEqual(sum(bought(api).values()), 500, delta=.12)
+
+    def test_contribution_tracker(self):
+        def lines(made, day, limit=7500):
+            c = {"limit": limit, "made": made}
+            return " ".join(bot.contribution_lines({"contributions": {"2026": c, "2027": c}}, day))
+        self.assertIn("$500 left", lines(7000, date(2026, 12, 1)))
+        self.assertIn("$100 OVER", lines(7600, date(2026, 12, 1)))
+        self.assertIn("not entered", lines(None, date(2026, 12, 1)))
+        self.assertIn("2026", lines(0, date(2027, 4, 15)))
+        self.assertNotIn("2026", lines(0, date(2027, 4, 16)))
+
+    def test_ticket_mode(self):
+        prices = mock.Mock()
+        prices.prices.side_effect = lambda symbols: {s: 10.0 for s in symbols}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(bot, "DATA", Path(d)):
+            path = Path(d) / "roth_holdings.csv"
+            path.write_text("symbol,quantity\nCASH,105\nQQQM,100\nSPYM,10\nNVDA,5\n")
+            api = bot.HoldingsFile(path, prices)
+            with self.assertRaises(bot.BotError):
+                go(api, config(), execute=True)
+            go(api, config(), execute=False, rebalance=True)
+            rows = next(Path(d).glob("orders/roth_ticket_*.csv")).read_text().splitlines()
+            self.assertTrue(rows[1].startswith("1,sell,QQQM,"))
+            self.assertTrue(all(r.startswith("2,buy,") for r in rows[2:]) and len(rows) > 2)
+            self.assertNotIn("NVDA", "".join(rows))
+            sells = float(rows[1].split(",")[3])
+            self.assertAlmostEqual(sum(float(r.split(",")[3]) for r in rows[2:]), 100 + sells, delta=.15)
+            old = datetime.now(timezone.utc).timestamp() - 90000
+            os.utime(path, (old, old))
+            with self.assertRaisesRegex(bot.BotError, "hours ago"):
+                go(api, config(), execute=False)
+
+    def test_wizard_saves_each_account_separately(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "profiles").mkdir()
+            for name in (".env.example", "profiles/roth.json", "profiles/traditional.json"):
+                (root / name).write_text((REPO / name).read_text(encoding="utf-8"), encoding="utf-8")
+            with mock.patch.object(bot, "ROOT", root), mock.patch.object(wizard, "ROOT", root), \
+                    mock.patch("builtins.print"), mock.patch("builtins.input") as answers:
+                def answer(*replies):
+                    answers.side_effect = replies
+                with mock.patch.object(wizard, "ACCOUNT", "roth"):
+                    wizard.create_files()
+                    answer("n", "7000", "ignored")
+                    years = [y for y in ROTH["contributions"] if int(y) >= TODAY.year - 1]
+                    answer("n", *[x for _ in years for x in ("", "7000")])
+                    wizard.step_contributions()
+                    answer(*["y"] * 3, "y", "n", "y", *[""] * 3)
+                    wizard.step_reviews()
+                    answer("off", "")
+                    wizard.step_drip()
+                with mock.patch.object(wizard, "ACCOUNT", "traditional"):
+                    wizard.create_files()
+                    answer(*"50 0 0 0 0 0 10".split(), *"40 30 10 5 0 0 15".split())
+                    wizard.step_weights()
+                roth, trad = bot.load_config("roth"), bot.load_config("traditional")
+            self.assertEqual(roth["contributions"][years[0]]["made"], 7000)
+            self.assertIsNone(bot.review_problem(roth["stocks"]["list"]["O"], 100, TODAY))
+            self.assertIn("dividend_covered", bot.review_problem(roth["stocks"]["list"]["MAIN"], 100, TODAY))
+            self.assertIs(roth["drip"], False)
+            self.assertEqual(roth["targets"]["SPYM"], .25)
+            self.assertEqual((trad["targets"]["SPYM"], trad["targets"]["AVUV"], trad["drip"]), (.4, None, True))
+
+
+if __name__ == "__main__":
+    unittest.main()
