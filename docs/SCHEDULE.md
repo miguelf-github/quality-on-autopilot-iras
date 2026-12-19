@@ -4,7 +4,7 @@
 |---|---|
 | Each contribution | `uv run setup_wizard.py --step contributions`, then `uv run bot.py` |
 | Monthly | `uv run setup_wizard.py --step valuations` |
-| After quarterly reports | `uv run setup_wizard.py --step reviews` |
+| After quarterly reports | `uv run setup_wizard.py --step reviews`, and `--step picks` if one fails |
 | Once a year | `uv run bot.py --rebalance`, if you want to trim |
 
 **Ticket mode:** update `data/<account>_holdings.csv` first (it must be less than 24 hours old), then place the ticket at your broker. Finish any sells before the buys.

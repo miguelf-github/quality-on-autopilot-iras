@@ -3,6 +3,7 @@
 
 # personal settings, holdings, tickets and reports stay local
 config.*.json
+!config.example.json
 data/
 
 # Python and local tooling

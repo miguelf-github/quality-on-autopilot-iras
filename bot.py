@@ -70,6 +70,10 @@ def load_config(account):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def load_universe():
+    return json.loads((ROOT / "universe.json").read_text(encoding="utf-8"))
+
+
 # ---------- pure logic ----------
 
 def base_weights(cfg):
@@ -117,6 +121,16 @@ def review_problem(review, max_age_days, today):
         return f"review is {age} days old"
     failed = [c for c in REVIEW_CHECKS if review[c] is not True]
     return "failed " + ", ".join(failed) if failed else None
+
+
+def same_type(universe, kind_of_business, symbol):
+    """The other screened candidates for a stock's type, in listed order."""
+    candidates = universe["types"].get(kind_of_business, {"candidates": {}})["candidates"]
+    return {s: c for s, c in candidates.items() if s != symbol}
+
+
+def passed_screen(candidate):
+    return all(candidate[c] is True for c in REVIEW_CHECKS)
 
 
 def fill_from_funds(funds, stocks):
@@ -322,14 +336,27 @@ def run(cfg, api, execute, simulate=None, out=print, rebalance=False):
     stocks = {s: w for s, w in stocks.items() if s not in blocked}
     weights = fill_from_funds(funds, stocks)
     symbols = list(weights)
-    snap = api.snapshot(symbols)
-    holdings = {s: v for s, v in snap["holdings"].items() if s in weights}
+    # Swapped picks: what you still hold of the same type fills the new pick's slot,
+    # so changing O to NNN doesn't end up owning two full positions.
+    universe = load_universe()
+    others = {s: [o for o in same_type(universe, group["list"][s]["type"], s) if o not in weights]
+              for s in stocks}
+    snap = api.snapshot(symbols + [o for group_others in others.values() for o in group_others])
+    owned = {s: v for s, v in snap["holdings"].items() if s in weights}
+    stand_ins = {s: {o: snap["holdings"][o] for o in others[s] if snap["holdings"].get(o)} for s in stocks}
+    holdings = dict(owned)
+    for s, held_others in stand_ins.items():
+        if held_others:
+            holdings[s] = owned.get(s, 0) + sum(held_others.values())
     amount = simulate if simulate is not None else investable(snap["cash"], cfg)
     cheap, skipped = cheapness(cfg["valuations"], symbols, cfg["valuation_max_age_days"], today)
     tilted = tilted_targets(weights, cheap, cfg["max_tilt"])
     tilted = fill_from_funds({s: tilted[s] for s in funds},
                              {s: min(tilted[s], group["max_each"]) for s in stocks})
     sells = trims(amount, holdings, tilted, cfg["rebalance_band"]) if rebalance else {}
+    # Never sell more of a pick than is owned; stand-ins are left for the user to decide.
+    sells = {s: min(v, round(owned.get(s, 0), 2)) for s, v in sells.items()
+             if min(v, owned.get(s, 0)) >= MIN_ORDER}
     after = {s: v - sells.get(s, 0) for s, v in holdings.items()}
     buys = allocate(amount + sum(sells.values()), after, tilted)
 
@@ -351,6 +378,14 @@ def run(cfg, api, execute, simulate=None, out=print, rebalance=False):
         "Dividends: DRIP off, they arrive as cash and are invested by this plan")
     for s, why in blocked.items():
         out(f"NOT BUYING {s}: {why}")
+        if why.startswith("failed"):
+            options = [o for o, c in same_type(universe, group["list"][s]["type"], s).items() if passed_screen(c)]
+            if options:
+                out(f"  Same type, passed the {universe['quarter']} screen: {', '.join(options)} "
+                    "(swap with setup_wizard.py --step picks)")
+    for s, held_others in stand_ins.items():
+        for o, value in held_others.items():
+            out(f"{o}: your ${value:,.2f} counts toward {s}'s target (same type)")
     unset = [s for s, w in cfg["targets"].items() if w is None]
     if unset:
         out(f"No weight set: {', '.join(unset)}")

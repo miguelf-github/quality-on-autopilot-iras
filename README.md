@@ -18,21 +18,21 @@ It aims for long-term growth with rising income, not guaranteed market-beating r
 
 **It can't place orders in a real IRA.** Alpaca doesn't offer IRAs to individuals, so the bot has no real-money mode at all.
 
-## What it buys (Roth)
+## What it buys
 
 | Holding | Role | Default target |
 |---|---|---|
 | SPYM | S&P 500 | 25% |
-| SCHD | 100 US dividend stocks | 20% |
+| SCHD | Top 100 US dividend stocks | 20% |
 | VIG | Companies that raise dividends every year | 15% |
 | QQQM | Nasdaq 100 | 10% |
 | AVUV | US small cap value, for the Fama-French size and value factors | 10% |
 | ENFR | Energy infrastructure | 5% |
 | O, MAIN, MAA, VICI, CUBE | Four REITs and a BDC, one per type | 15% together |
 
-The defaults are one person's choice, not a recommendation. [Why these holdings](docs/WHY_THESE_HOLDINGS.md) explains each pick and what was left out on purpose.
+The mix is the same for a Roth or a Traditional IRA, and you can change the weights during setup. The defaults are one person's choice, not a recommendation. **The REITs and BDC are swappable.** [universe.json](universe.json) lists screened candidates for each type, such as NNN or ADC instead of O. Choose with `uv run setup_wizard.py --step picks`.
 
-**Traditional IRA:** it works, but has no ready-made mix yet. Setup asks you to choose the weights.
+[Why these holdings](docs/WHY_THESE_HOLDINGS.md) explains each pick and what was left out on purpose.
 
 ## Quick start
 
@@ -66,7 +66,7 @@ uv run setup_wizard.py --check         # what needs attention
 
 Each run plans to invest all the cash except a small buffer. A new Alpaca paper account starts with a large practice balance, and the first `--execute` invests it. To use smaller amounts, set a limit with `uv run setup_wizard.py --step amount`.
 
-Keep it current with `uv run setup_wizard.py --step ...`: `contributions` whenever you contribute, `valuations` monthly, `reviews` each quarter. See [docs/SCHEDULE.md](docs/SCHEDULE.md).
+Keep it current with `uv run setup_wizard.py --step ...`: `contributions` whenever you contribute, `valuations` monthly, `picks` and `reviews` each quarter. See [docs/SCHEDULE.md](docs/SCHEDULE.md).
 
 ## IRA rules to know
 

@@ -1,16 +1,15 @@
 {
-  "account": "traditional",
   "drip": true,
   "targets": {
-    "SPYM": null,
-    "SCHD": null,
-    "QQQM": null,
-    "VIG": null,
-    "AVUV": null,
-    "ENFR": null
+    "SPYM": 0.25,
+    "SCHD": 0.2,
+    "QQQM": 0.1,
+    "VIG": 0.15,
+    "AVUV": 0.1,
+    "ENFR": 0.05
   },
   "stocks": {
-    "target": null,
+    "target": 0.15,
     "max_each": 0.05,
     "review_max_age_days": 100,
     "list": {

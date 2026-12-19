@@ -21,7 +21,17 @@ An index replaces its losers; a single stock doesn't. So:
 | Dividend covered | By that cash flow | Regular dividend, by net investment income |
 | Balance sheet | Debt under control | Few bad loans, debt under control |
 
-- If a stock isn't cleared, its share goes to the funds. The bot doesn't sell it; that is your decision.
+- **Candidates:** [universe.json](../universe.json) lists screened companies for each type, with the facts, the result and the filing. Screening uses the same three checks, with these lines:
+
+| Check | Passes when |
+|---|---|
+| Growing | REIT: quarterly cash flow per share is up from a year ago. BDC: book value per share is up since the last year-end |
+| Dividend covered | REIT: the dividend is under 90% of cash flow per share. BDC: net investment income at least covers the regular dividend |
+| Balance sheet | REIT: net debt under 6x EBITDA. BDC: bad loans under 2% of the portfolio at fair value |
+
+- **The screen is a snapshot, not permission to buy.** It goes out of date every quarter, and your pick still needs your own review.
+- **Swapping:** choose another company of the same type with `--step picks`. The bot never sells the old one for you. It counts toward the new pick's target, so you don't end up with two full positions.
+- If a stock isn't cleared, its share goes to the funds. The bot doesn't sell it; that is your decision. If it failed, the bot names the alternatives of the same type that passed the screen.
 
 ## Dividends
 **DRIP on (default):** dividends compound even if nobody runs the bot, but buy more of the holding that paid them, even when it is heavy, expensive or has failed a review. If a stock fails, turn off DRIP for it.

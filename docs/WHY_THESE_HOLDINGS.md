@@ -1,11 +1,11 @@
 # Why these holdings
 
-Written December 2026, for the Roth mix. These are the owner's decisions and reasons, not advice. [STRATEGY.md](STRATEGY.md) covers how the bot invests.
+Written December 2026. The mix is the same for Roth and Traditional IRAs. These are the owner's decisions and reasons, not advice. [STRATEGY.md](STRATEGY.md) covers how the bot invests.
 
 ## The idea
 
 - **Put each holding where its taxes hurt least.** REIT and BDC dividends are mostly taxed as ordinary income in a regular account. Inside an IRA they aren't taxed as they arrive.
-- **Growth still matters.** Qualified Roth withdrawals are tax-free, so growth is worth having here too. Index funds are most of the mix.
+- **Growth still matters.** Nothing is taxed while it stays in either kind of IRA. Qualified Roth withdrawals are tax-free; Traditional withdrawals are taxed as income. Index funds are most of the mix.
 - **Rising income over high income.** With decades to go, a growing dividend can beat a bigger one that stands still.
 
 ## The funds
@@ -41,9 +41,35 @@ One company per type, so no single kind of property or lender dominates.
 |---|---|---|---|---|
 | **O** (Realty Income) | Net lease | 30% | Tenants pay most property costs; long dividend record | Slow growth, needs constant new deals |
 | **MAIN** (Main Street Capital) | BDC | 25% | Runs itself instead of paying an outside manager | Loan losses in a recession; its price is often far above book value |
-| **MAA** (Mid-America Apartments) | Apartments | 20% | Sun Belt housing, moderate payout | New supply holding down rents |
+| **MAA** (Mid-America Apartments) | Apartments | 20% | Sun Belt housing, low debt | New supply holding down rents; cash flow per share was falling in late 2026 |
 | **VICI** (VICI Properties) | Casinos and experiences | 15% | Very long leases on hard-to-replace properties | A few large tenants |
 | **CUBE** (CubeSmart) | Self-storage | 10% | Low upkeep, quick to reprice | Slow growth lately, so it gets the smallest share |
+
+### The alternatives
+
+The default isn't always the best choice for someone starting later. [universe.json](../universe.json) holds every screened candidate with its source. Results for the third quarter of 2026, checked December 19, 2026:
+
+| Type | Company | Growing | Dividend covered | Balance sheet |
+|---|---|---|---|---|
+| Net lease | **O** | Yes, +3.7% | Yes, 73% payout | Yes, 5.4x |
+| | NNN | Yes, +5.8% | Yes, 68% payout | Yes, 5.6x |
+| | ADC | Yes, +4.9% | Yes, 69% payout | Yes, 4.8x |
+| | GTY | Yes, +3.2% | Yes, 78% payout | Yes, 5.2x |
+| BDC | **MAIN** | Yes, +2.7% | Yes, 112% covered | Yes, 0.9% bad loans |
+| | HTGC | Yes, +1.1% | Yes, 118% covered | Yes, 0.3% bad loans |
+| | ARCC | **No**, -3.2% | **No**, 96% covered | Yes, 1.4% bad loans |
+| Apartments | **MAA** | **No**, -1.1% | Yes, 82% payout | Yes, 4.7x |
+| | VMRK | Yes, +5.1% | Yes, 68% payout | Not confirmed |
+| Casinos | **VICI** | Yes, +4.3% | Yes, 74% payout | Yes, 4.8x |
+| Storage | **CUBE** | Yes, +1.5% | Yes, 80% payout | Not confirmed |
+
+Bold names are the defaults. Payouts were calculated from each company's own figures, and companies define cash flow a little differently, so treat small gaps as ties.
+
+- **NNN or O:** NNN grew faster with a lower payout in this quarter. O is much larger and more spread out. One quarter doesn't settle it.
+- **ADC** has the lowest debt here, and about 65% of its rent comes from investment-grade tenants.
+- **GTY** is concentrated in gas stations and convenience stores.
+- **HTGC** lends to venture-backed technology and life science companies, so its risks differ from MAIN's.
+- **VMRK** (Vivmark Residential) formed in August 2026 when Equity Residential (EQR) merged with AvalonBay. Its growth figure compares against AvalonBay alone, and it has little history as one company.
 
 ## Left out on purpose
 
@@ -53,9 +79,8 @@ One company per type, so no single kind of property or lender dominates.
 | International funds | Large US companies already sell worldwide. |
 | REIT and BDC funds | They hold weaker names alongside the good ones; BDC funds also carry high total fees. |
 | Low-yield REITs (PLD, EQIX, WELL, AMT) | Little income to shelter. PLD and EQIX are in the taxable version. |
-| NNN, ADC, GTY | Same type as O. |
-| EQR | Same type as MAA. |
-| ARCC, HTGC | Same type as MAIN. ARCC also earned slightly less than its dividend in the third quarter of 2026. |
+| A second company of any type | One per type keeps the list short. The others are alternatives, not additions. |
+| NLCP (NewLake) | Cannabis properties, and it trades over the counter, where the bot's price feed doesn't reach. |
 | DGRO | Too similar to VIG. |
 | Covered-call funds | They trade away growth for income now. |
 | Individual MLPs | K-1 forms and possible tax inside the IRA. |

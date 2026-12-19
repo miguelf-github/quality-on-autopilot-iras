@@ -80,7 +80,9 @@ def create_files():
         shutil.copy(ROOT / ".env.example", ROOT / ".env")
         print("  Created .env")
     if not bot.config_path(ACCOUNT).exists():
-        shutil.copy(ROOT / "profiles" / f"{ACCOUNT}.json", bot.config_path(ACCOUNT))
+        # Both IRA types start from the same mix.
+        cfg = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))
+        save_config({"account": ACCOUNT, **cfg})
         print(f"  Created {bot.config_path(ACCOUNT).name}")
 
 
@@ -150,8 +152,8 @@ def step_weights():
         bot.validate(cfg)
         if ask("Keep these weights? y/n", "y").lower().startswith("y"):
             return
-    except bot.BotError:
-        print("  There is no ready-made mix for this account yet, so choose your own.")
+    except bot.BotError as e:
+        print(f"  These need fixing: {e}.")
     while True:
         print("  Enter percentages that add up to 100. Use 0 to leave something out.")
         for s, w in list(cfg["targets"].items()):
@@ -213,12 +215,45 @@ def step_valuations():
         save_config(cfg)
 
 
+def step_picks():
+    cfg, universe = load(), bot.load_universe()
+    picks = cfg["stocks"]["list"]
+    age = (today() - bot.date.fromisoformat(universe["screened"])).days
+    print(f"  One company per type. These were screened with {universe['quarter']} reports, {age} days ago.")
+    if age > cfg["stocks"]["review_max_age_days"]:
+        print("  That screen is OLD. Check the latest reports before choosing.")
+    print("  Passing the screen isn't a recommendation, and you still review your pick yourself.")
+    for symbol, pick in list(picks.items()):
+        candidates = universe["types"].get(pick["type"], {"candidates": {}})["candidates"]
+        print(f"\n  {pick['type']} (now {symbol})")
+        for s, c in candidates.items():
+            failed = [n for n in bot.REVIEW_CHECKS if c[n] is False]
+            result = "FAILED" if failed else "passed" if bot.passed_screen(c) else "incomplete"
+            print(f"    {s:<5}{result:<11}{c['name']}: {c['facts']}")
+        if not set(candidates) - {symbol}:
+            print("    No alternative screened yet.")
+            continue
+        while (choice := ask("Your pick", symbol).upper()) not in (symbol, *candidates):
+            print(f"  Choose from {', '.join(candidates)}.")
+        if choice != symbol:
+            # A new company needs its own review, so nothing carries over.
+            new = {**pick, **dict.fromkeys(("reviewed", *bot.REVIEW_CHECKS))}
+            picks = {choice if s == symbol else s: new if s == symbol else v for s, v in picks.items()}
+            cfg["stocks"]["list"] = picks
+            save_config(cfg)
+            print(f"  Switched to {choice}. Any {symbol} you own isn't sold; it counts toward this slot.")
+
+
 def step_reviews():
     cfg = load()
+    universe = bot.load_universe()
     print("  Single stocks are only bought after you check their latest quarterly report.")
     print("  Answer y or n. Press Enter to skip a company; it won't be bought until reviewed.")
     for s, review in cfg["stocks"]["list"].items():
         print(f"  {s} ({review['type']})")
+        screened = universe["types"].get(review["type"], {"candidates": {}})["candidates"].get(s)
+        if screened:
+            print(f"    {universe['quarter']}: {screened['facts']}\n    {screened['source']}")
         answers = {}
         for name, question in QUESTIONS[review["kind"]].items():
             answer = ask(question + " y/n").lower()
@@ -258,7 +293,8 @@ def check():
         alpaca.prices(list({**funds, **stocks}))
         line(True, "Alpaca keys and prices work")
         if alpaca is api:
-            others = set(api.snapshot([])["holdings"]) - set(funds) - set(cfg["stocks"]["list"])
+            others = set(api.snapshot([])["holdings"]) - set(funds) - set(cfg["stocks"]["list"]) - {
+                s for t in bot.load_universe()["types"].values() for s in t["candidates"]}
             if others:
                 print(f"  [note] this paper account also holds {', '.join(sorted(others))}. If another bot\n"
                       "         uses it, give this one its own paper account: they would share cash.")
@@ -286,6 +322,7 @@ STEPS = {"mode": ("Practice or real", step_mode), "keys": ("Alpaca paper keys", 
          "contributions": ("Contribution limit", step_contributions),
          "drip": ("Dividend reinvestment (DRIP)", step_drip),
          "amount": ("Limit per run (optional)", step_amount), "valuations": ("Valuations (monthly)", step_valuations),
+         "picks": ("REIT and BDC picks", step_picks),
          "reviews": ("REIT and BDC reviews (quarterly)", step_reviews)}
 
 

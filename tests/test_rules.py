@@ -22,12 +22,12 @@ import bot
 import setup_wizard as wizard
 
 TODAY = datetime.now(timezone.utc).date()
-ROTH = json.loads((REPO / "profiles" / "roth.json").read_text(encoding="utf-8"))
+DEFAULT = {"account": "roth", **json.loads((REPO / "config.example.json").read_text(encoding="utf-8"))}
 PASS = {"reviewed": TODAY.isoformat(), **dict.fromkeys(bot.REVIEW_CHECKS, True)}
 
 
 def config(reviewed=True, **changes):
-    cfg = {**copy.deepcopy(ROTH), "valuations": {}, **changes}
+    cfg = {**copy.deepcopy(DEFAULT), "valuations": {}, **changes}
     if reviewed:
         for v in cfg["stocks"]["list"].values():
             v.update(PASS)
@@ -62,18 +62,13 @@ def bought(api):
 
 
 class Tests(unittest.TestCase):
-    def test_roth_mix(self):
-        bot.validate(ROTH)
-        funds, stocks = bot.base_weights(ROTH)
+    def test_default_mix(self):
+        bot.validate(DEFAULT)
+        funds, stocks = bot.base_weights(DEFAULT)
         self.assertEqual(funds, {"SPYM": .25, "SCHD": .20, "QQQM": .10, "VIG": .15, "AVUV": .10, "ENFR": .05})
         self.assertAlmostEqual(sum(stocks.values()), .15)
-        self.assertIsNone(ROTH["max_per_run"])
-        self.assertIs(ROTH["drip"], True)
-
-    def test_traditional_needs_weights_first(self):
-        cfg = json.loads((REPO / "profiles" / "traditional.json").read_text(encoding="utf-8"))
-        with self.assertRaisesRegex(bot.BotError, "no weights"):
-            bot.validate(cfg)
+        self.assertIsNone(DEFAULT["max_per_run"])
+        self.assertIs(DEFAULT["drip"], True)
 
     def test_only_paper_orders_are_possible(self):
         self.assertNotIn("https://api.alpaca.markets", (REPO / "bot.py").read_text(encoding="utf-8"))
@@ -91,7 +86,7 @@ class Tests(unittest.TestCase):
     def test_unreviewed_or_failed_stocks_are_not_bought(self):
         api = FakeApi()
         go(api, config(reviewed=False))
-        self.assertEqual(set(bought(api)), set(ROTH["targets"]))
+        self.assertEqual(set(bought(api)), set(DEFAULT["targets"]))
         self.assertAlmostEqual(sum(bought(api).values()), 995, delta=.1)
         cfg = config()
         cfg["stocks"]["list"]["MAIN"]["dividend_covered"] = False
@@ -127,7 +122,7 @@ class Tests(unittest.TestCase):
             go(FakeApi(), cfg)
 
     def test_rebalance_sells_only_what_is_far_above_target(self):
-        base = {s: w * 10000 for s, w in {**bot.base_weights(ROTH)[0], **bot.base_weights(ROTH)[1]}.items()}
+        base = {s: w * 10000 for s, w in {**bot.base_weights(DEFAULT)[0], **bot.base_weights(DEFAULT)[1]}.items()}
         slightly = {**base, "QQQM": base["QQQM"] * 1.1}
         far = {**base, "QQQM": base["QQQM"] * 2}
         for holdings, rebalance, sells in ((slightly, True, False), (far, False, False), (far, True, True)):
@@ -151,6 +146,53 @@ class Tests(unittest.TestCase):
         go(api, config(), execute=False)
         go(api, config(), execute=False, simulate=500)
         self.assertEqual(api.sent, [])
+
+    def test_universe_matches_the_default_picks(self):
+        universe = bot.load_universe()
+        symbols = [s for t in universe["types"].values() for s in t["candidates"]]
+        self.assertEqual(len(symbols), len(set(symbols)))
+        for s, pick in DEFAULT["stocks"]["list"].items():
+            kind = universe["types"][pick["type"]]
+            self.assertIn(s, kind["candidates"])
+            self.assertEqual(kind["kind"], pick["kind"])
+        for t in universe["types"].values():
+            for c in t["candidates"].values():
+                self.assertTrue(c["facts"] and c["source"].startswith("https://"))
+                self.assertTrue(all(c[n] in (True, False, None) for n in bot.REVIEW_CHECKS))
+
+    def test_being_in_the_universe_is_not_a_review(self):
+        cfg = config(reviewed=False)
+        api = FakeApi()
+        go(api, cfg)
+        self.assertNotIn("O", bought(api))
+
+    def swapped(self):
+        cfg = config()
+        cfg["stocks"]["list"]["NNN"] = cfg["stocks"]["list"].pop("O")
+        return cfg
+
+    def test_old_pick_fills_the_new_picks_slot(self):
+        base = {s: w * 10000 for group in bot.base_weights(DEFAULT) for s, w in group.items()}
+        api = FakeApi(cash="1005", holdings=base)
+        text = go(api, self.swapped())
+        self.assertAlmostEqual(bought(api)["NNN"], 45, delta=.05)  # not a second full position
+        self.assertNotIn("O", bought(api))
+        self.assertIn("O: your $450.00 counts toward NNN", text)
+
+    def test_rebalance_never_sells_the_old_pick_or_more_than_owned(self):
+        base = {s: w * 10000 for group in bot.base_weights(DEFAULT) for s, w in group.items()}
+        for nnn, sells in ((0, []), (30, ["NNN"])):
+            api = FakeApi(cash="5", holdings={**base, "O": 2000, **({"NNN": nnn} if nnn else {})})
+            go(api, self.swapped(), rebalance=True)
+            sold = {o["symbol"]: float(o["notional"]) for o in api.sent if o["side"] == "sell"}
+            self.assertEqual(list(sold), sells)
+            self.assertLessEqual(sold.get("NNN", 0), 30)
+
+    def test_failed_pick_names_only_alternatives_that_passed(self):
+        cfg = config()
+        cfg["stocks"]["list"]["MAIN"]["growing"] = False
+        text = go(FakeApi(), cfg)
+        self.assertRegex(text, r"NOT BUYING MAIN: failed growing\n  Same type.*: HTGC \(")
 
     def test_optional_limit(self):
         api = FakeApi(cash="2005")
@@ -191,8 +233,7 @@ class Tests(unittest.TestCase):
     def test_wizard_saves_each_account_separately(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            (root / "profiles").mkdir()
-            for name in (".env.example", "profiles/roth.json", "profiles/traditional.json"):
+            for name in (".env.example", "config.example.json", "universe.json"):
                 (root / name).write_text((REPO / name).read_text(encoding="utf-8"), encoding="utf-8")
             with mock.patch.object(bot, "ROOT", root), mock.patch.object(wizard, "ROOT", root), \
                     mock.patch("builtins.print"), mock.patch("builtins.input") as answers:
@@ -201,20 +242,26 @@ class Tests(unittest.TestCase):
                 with mock.patch.object(wizard, "ACCOUNT", "roth"):
                     wizard.create_files()
                     answer("n", "7000", "ignored")
-                    years = [y for y in ROTH["contributions"] if int(y) >= TODAY.year - 1]
+                    years = [y for y in DEFAULT["contributions"] if int(y) >= TODAY.year - 1]
                     answer("n", *[x for _ in years for x in ("", "7000")])
                     wizard.step_contributions()
                     answer(*["y"] * 3, "y", "n", "y", *[""] * 3)
                     wizard.step_reviews()
+                    answer("nope", "nnn", "", "")  # net lease, then keep the BDC and apartments
+                    wizard.step_picks()
                     answer("off", "")
                     wizard.step_drip()
                 with mock.patch.object(wizard, "ACCOUNT", "traditional"):
                     wizard.create_files()
-                    answer(*"50 0 0 0 0 0 10".split(), *"40 30 10 5 0 0 15".split())
+                    self.assertEqual(wizard.load(), {**DEFAULT, "account": "traditional"})
+                    answer("n", *"50 0 0 0 0 0 10".split(), *"40 30 10 5 0 0 15".split())
                     wizard.step_weights()
                 roth, trad = bot.load_config("roth"), bot.load_config("traditional")
             self.assertEqual(roth["contributions"][years[0]]["made"], 7000)
-            self.assertIsNone(bot.review_problem(roth["stocks"]["list"]["O"], 100, TODAY))
+            picks = roth["stocks"]["list"]
+            self.assertEqual(list(picks), ["NNN", "MAIN", "MAA", "VICI", "CUBE"])
+            self.assertEqual((picks["NNN"]["share"], picks["NNN"]["type"]), (.3, "Net lease"))
+            self.assertEqual(bot.review_problem(picks["NNN"], 100, TODAY), "not reviewed yet")
             self.assertIn("dividend_covered", bot.review_problem(roth["stocks"]["list"]["MAIN"], 100, TODAY))
             self.assertIs(roth["drip"], False)
             self.assertEqual(roth["targets"]["SPYM"], .25)
