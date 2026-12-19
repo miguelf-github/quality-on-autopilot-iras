@@ -61,24 +61,9 @@
     }
   },
   "valuations": {
-    "SPYM": {
-      "pe": 16.6,
-      "normal_pe": 19.1,
-      "as_of": "2026-12-11",
-      "source": "S&P 500 forward, 10-yr avg (FactSet via Gotrade)"
-    },
-    "QQQM": {
-      "pe": 16.75,
-      "normal_pe": 24,
-      "as_of": "2026-11-20",
-      "source": "Nasdaq-100 forward, 10-yr avg (Nasdaq via Admirals)"
-    },
-    "SCHD": {
-      "yield": 3.02,
-      "normal_yield": 3.28,
-      "as_of": "2026-12-01",
-      "source": "10-yr median (dripcalc.com)"
-    },
+    "SPYM": null,
+    "QQQM": null,
+    "SCHD": null,
     "VIG": null,
     "AVUV": null,
     "ENFR": null,

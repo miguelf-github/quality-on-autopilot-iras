@@ -41,7 +41,7 @@ An index replaces its losers; a single stock doesn't. So:
 The setting can't change your broker, so match it there. Reinvested dividends are not contributions.
 
 ## Limits
-- Percentages cover only the holdings in your config. Everything else in the account is ignored.
+- Percentages cover only the holdings in your config. Everything else in the account is ignored, including a stock that failed its review. Each run says how much that is.
 - The contribution tracker knows only what you type in.
-- A fund's listed P/E differs between websites. Use the same source and kind for both numbers.
+- A fund's P/E differs a lot between sources. In late November 2026 the Nasdaq 100's forward P/E was listed anywhere from 16.75 to 19.97. Use one source and one kind for **every** fund, not just for both numbers of one fund. The bot warns you if the P/E sources don't match. The example config has no valuations, so the lean stays off until you enter your own.
 - It doesn't handle withdrawals, conversions or required minimum distributions.

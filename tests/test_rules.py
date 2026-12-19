@@ -194,6 +194,49 @@ class Tests(unittest.TestCase):
         text = go(FakeApi(), cfg)
         self.assertRegex(text, r"NOT BUYING MAIN: failed growing\n  Same type.*: HTGC \(")
 
+    def test_ignored_holdings_are_reported(self):
+        cfg = config()
+        cfg["stocks"]["list"]["MAA"]["growing"] = False
+        self.assertNotIn("Ignoring", go(FakeApi(holdings={"SPYM": 100, "NNN": 30}), cfg))  # NNN counts as O
+        text = go(FakeApi(holdings={"SPYM": 100, "NNN": 30, "MAA": 20, "OLD": 50}), cfg)
+        self.assertIn("Ignoring $70.00 outside this plan, which NOW% leaves out: OLD $50.00, MAA $20.00", text)
+
+    def test_unpriced_outside_holding_does_not_stop_the_run(self):
+        def prices(symbols):
+            if "NLCP" in symbols:
+                raise bot.BotError("no price")
+            return {s: 10.0 for s in symbols}
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "h.csv"
+            path.write_text("symbol,quantity\nCASH,9\nSPYM,1\nOLD,2\nNLCP,3\n")
+            text = go(bot.HoldingsFile(path, mock.Mock(prices=prices)), config(), execute=False, simulate=100)
+        self.assertIn("Ignoring $20.00 outside this plan, which NOW% leaves out: OLD $20.00, NLCP (no price)", text)
+
+    def test_environment_variables_work_without_a_line_in_env(self):
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.dict("os.environ", {"ALPACA_API_KEY": "real", "UNRELATED": "x"}):
+            path = Path(d) / ".env"
+            self.assertEqual(bot.load_env(path)["ALPACA_API_KEY"], "real")
+            path.write_text("ALPACA_API_KEY=file\nMODE=ticket\n")
+            env = bot.load_env(path)
+            self.assertEqual((env["ALPACA_API_KEY"], env["MODE"]), ("real", "ticket"))
+            self.assertNotIn("UNRELATED", env)
+
+    def test_example_has_no_valuations_to_copy(self):
+        example = json.loads((REPO / "config.example.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(example["valuations"].values()), {None})
+
+    def test_mixed_pe_sources_are_flagged(self):
+        day = TODAY.isoformat()
+        def warned(a, b):
+            v = {"SPYM": {"pe": 17, "normal_pe": 19, "as_of": day, "source": a},
+                 "QQQM": {"pe": 17, "normal_pe": 23, "as_of": day, "source": b},
+                 "SCHD": {"yield": 3, "normal_yield": 3, "as_of": day, "source": "other"}}
+            return "CHECK VALUATIONS" in go(FakeApi(), config(valuations=v))
+        self.assertFalse(warned("FactSet", "factset "))
+        self.assertTrue(warned("FactSet", "Nasdaq"))
+        self.assertTrue(warned("FactSet", ""))
+
     def test_optional_limit(self):
         api = FakeApi(cash="2005")
         self.assertIn("$1,500.00 is waiting", go(api, config(max_per_run=500)))

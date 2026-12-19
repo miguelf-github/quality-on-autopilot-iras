@@ -35,13 +35,16 @@ MAX_HOLDINGS_AGE_HOURS = 24
 REVIEW_CHECKS = ("growing", "dividend_covered", "balance_sheet_ok")
 ACCOUNTS = ("roth", "traditional")
 
+ENV_KEYS = ("ACCOUNT", "MODE", "ALPACA_API_KEY", "ALPACA_SECRET_KEY")
+
 
 class BotError(Exception):
     """A condition under which the bot must not trade."""
 
 
 def load_env(path=None):
-    """Read KEY=value lines from .env. Real environment variables win."""
+    """Read KEY=value lines from .env. Real environment variables win,
+    including settings that .env leaves out."""
     path = path or ROOT / ".env"
     values = {}
     if path.exists():
@@ -49,7 +52,7 @@ def load_env(path=None):
             name, eq, value = line.partition("=")
             if eq and not name.lstrip().startswith("#"):
                 values[name.strip()] = value.strip().strip("\"'")
-    return {**values, **{k: v for k, v in os.environ.items() if k in values}}
+    return {**values, **{k: v for k, v in os.environ.items() if k in values or k in ENV_KEYS}}
 
 
 def pick_account(env, choice=None):
@@ -164,6 +167,13 @@ def cheapness(valuations, symbols, max_age_days, today):
         else:
             cheap[s] = 1 - now / normal
     return cheap, skipped
+
+
+def mixed_sources(valuations, cheap):
+    """True if the P/E figures in use don't all name the same source."""
+    sources = {(valuations[s].get("source") or "not named").strip().lower()
+               for s in cheap if "pe" in valuations[s]}
+    return len(sources) > 1
 
 
 def tilted_targets(targets, cheap, max_tilt):
@@ -304,7 +314,28 @@ class HoldingsFile:
             raise BotError(f"{self.path.name} needs a CASH row")
         held = [s for s in symbols if quantity.get(s)]
         prices = self.alpaca.prices(held) if held else {}
-        return {"cash": quantity["CASH"], "holdings": {s: quantity[s] * prices[s] for s in held}}
+        # Holdings outside the plan are only reported, so a missing price can't stop the run.
+        unpriced = []
+        for s in quantity:
+            if quantity[s] and s != "CASH" and s not in symbols:
+                try:
+                    prices.update(self.alpaca.prices([s]))
+                except BotError:
+                    unpriced.append(s)
+        return {"cash": quantity["CASH"], "holdings": {s: quantity[s] * p for s, p in prices.items()},
+                "unpriced": unpriced}
+
+
+def ignored_line(holdings, counted, unpriced=()):
+    """One line on what NOW% leaves out, or None if it covers everything."""
+    outside = {s: v for s, v in holdings.items() if s not in counted and v}
+    if not outside and not unpriced:
+        return None
+    largest = sorted(outside, key=outside.get, reverse=True)
+    names = [f"{s} ${outside[s]:,.2f}" for s in largest[:5]] + [f"{s} (no price)" for s in unpriced]
+    more = f", and {len(largest) - 5} more" if len(largest) > 5 else ""
+    return (f"Ignoring ${sum(outside.values()):,.2f} outside this plan, which NOW% leaves out: "
+            f"{', '.join(names)}{more}")
 
 
 def write_ticket(account, sells, buys):
@@ -362,6 +393,9 @@ def run(cfg, api, execute, simulate=None, out=print, rebalance=False):
 
     held = sum(holdings.values())
     out(f"\n{account.title()} IRA   Holdings ${held:,.2f}   Investing ${amount:,.2f}\n")
+    counted = {*weights, *(o for held_others in stand_ins.values() for o in held_others)}
+    if ignored := ignored_line(snap["holdings"], counted, snap.get("unpriced", ())):
+        out(ignored + "\n")
     waiting = snap["cash"] - cfg["cash_buffer"] - amount
     if simulate is None and waiting >= MIN_ORDER:
         out(f"${waiting:,.2f} is waiting for later runs because of your ${cfg['max_per_run']:,.0f} limit\n")
@@ -389,8 +423,13 @@ def run(cfg, api, execute, simulate=None, out=print, rebalance=False):
     unset = [s for s, w in cfg["targets"].items() if w is None]
     if unset:
         out(f"No weight set: {', '.join(unset)}")
-    for s, why in skipped.items():
-        out(f"No valuation tilt for {s}: {why}")
+    if len(cheap) < 2:
+        out("Valuation lean is off: it needs at least two current valuations (setup_wizard.py --step valuations)")
+    else:
+        for s, why in skipped.items():
+            out(f"No valuation tilt for {s}: {why}")
+    if mixed_sources(cfg["valuations"], cheap):
+        out("CHECK VALUATIONS: P/E figures come from different sources, so the lean may be misleading")
 
     if not buys and not sells:
         out("\nNothing to do.")
