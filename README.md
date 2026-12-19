@@ -24,9 +24,9 @@ It aims for long-term growth with rising income, not guaranteed market-beating r
 |---|---|---|
 | SPYM | S&P 500 | 25% |
 | SCHD | 100 US dividend stocks | 20% |
-| QQQM | Nasdaq 100 | 15% |
 | VIG | Companies that raise dividends every year | 15% |
-| AVUV | US small cap value | 5% |
+| QQQM | Nasdaq 100 | 10% |
+| AVUV | US small cap value, for the Fama-French size and value factors | 10% |
 | ENFR | Energy infrastructure | 5% |
 | O, MAIN, MAA, VICI, CUBE | Four REITs and a BDC, one per type | 15% together |
 

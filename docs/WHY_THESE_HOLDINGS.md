@@ -14,10 +14,24 @@ Written December 2026, for the Roth mix. These are the owner's decisions and rea
 |---|---|---|
 | **SPYM** (25%) | Core | The S&P 500 at one of the lowest fees available. |
 | **SCHD** (20%) | Income and value | 100 US companies screened for dividend history and financial strength. |
-| **QQQM** (15%) | Tech and growth tilt | The Nasdaq 100 at a lower fee than QQQ. It overlaps SPYM on purpose. |
+| **QQQM** (10%) | Tech and growth tilt | The Nasdaq 100 at a lower fee than QQQ. It overlaps SPYM on purpose. |
 | **VIG** (15%) | Dividend growth | Companies with at least 10 years of raises in a row, at a very low fee. Grows faster but yields less than SCHD. |
-| **AVUV** (5%) | Small cap value | Small, cheap, profitable companies. The other funds hold almost none. |
+| **AVUV** (10%) | Small cap value | Captures the size and value factors of the Fama-French Three-Factor Model (see below). The other funds hold almost no small companies. |
 | **ENFR** (5%) | Energy infrastructure | Pipelines and similar businesses. Holding partnerships (MLPs) through a fund avoids K-1 forms and the special tax (UBTI) they can cause in an IRA. |
+
+## AVUV and the Three-Factor Model
+
+Eugene Fama and Kenneth French found that three factors explain most of the difference in returns between diversified stock portfolios:
+
+| Factor | Idea | Covered by |
+|---|---|---|
+| Market | Stocks have returned more than cash | Every fund here, mainly SPYM |
+| Size | Small companies have returned more than large ones | AVUV |
+| Value | Cheap companies have returned more than expensive ones | AVUV, and partly SCHD |
+
+SPYM and QQQM are large companies and lean toward growth, so without AVUV the portfolio would have almost no size exposure and little value. AVUV also screens for profitability, a factor Fama and French added in their later five-factor model.
+
+These are long-run averages, not promises. Small value has trailed large growth for a decade or more at a time, and at 10% of the portfolio this is a tilt, not a full factor strategy.
 
 ## The REITs and the BDC
 

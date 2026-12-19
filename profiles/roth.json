@@ -4,9 +4,9 @@
   "targets": {
     "SPYM": 0.25,
     "SCHD": 0.2,
-    "QQQM": 0.15,
+    "QQQM": 0.1,
     "VIG": 0.15,
-    "AVUV": 0.05,
+    "AVUV": 0.1,
     "ENFR": 0.05
   },
   "stocks": {

@@ -65,7 +65,7 @@ class Tests(unittest.TestCase):
     def test_roth_mix(self):
         bot.validate(ROTH)
         funds, stocks = bot.base_weights(ROTH)
-        self.assertEqual(funds, {"SPYM": .25, "SCHD": .20, "QQQM": .15, "VIG": .15, "AVUV": .05, "ENFR": .05})
+        self.assertEqual(funds, {"SPYM": .25, "SCHD": .20, "QQQM": .10, "VIG": .15, "AVUV": .10, "ENFR": .05})
         self.assertAlmostEqual(sum(stocks.values()), .15)
         self.assertIsNone(ROTH["max_per_run"])
         self.assertIs(ROTH["drip"], True)
@@ -135,7 +135,7 @@ class Tests(unittest.TestCase):
             go(api, config(), rebalance=rebalance)
             self.assertEqual([o["symbol"] for o in api.sent if o["side"] == "sell"], ["QQQM"] if sells else [])
             if sells:  # back to target, and no buys until the sells fill
-                self.assertAlmostEqual(3000 - float(api.sent[0]["notional"]), 11500 * .15, delta=.02)
+                self.assertAlmostEqual(2000 - float(api.sent[0]["notional"]), 11000 * .10, delta=.02)
                 self.assertEqual(len(api.sent), 1)
 
     def test_safety_stops(self):
