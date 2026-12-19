@@ -61,7 +61,8 @@ The default isn't always the best choice for someone starting later. [universe.j
 | Apartments | **MAA** | **No**, -1.1% | Yes, 82% payout | Yes, 4.7x |
 | | VMRK | Yes, +5.1% | Yes, 68% payout | Not confirmed |
 | Casinos | **VICI** | Yes, +4.3% | Yes, 74% payout | Yes, 4.8x |
-| Storage | **CUBE** | Yes, +1.5% | Yes, 80% payout | Not confirmed |
+| Storage | **CUBE** | Yes, +1.5% | Yes, 80% payout | Yes, about 4.8x |
+| | PSA | Yes, +0.7% | Yes, 69% payout | Yes, 3.4x |
 
 Bold names are the defaults. Payouts were calculated from each company's own figures, and companies define cash flow a little differently, so treat small gaps as ties.
 
@@ -70,6 +71,8 @@ Bold names are the defaults. Payouts were calculated from each company's own fig
 - **GTY** is concentrated in gas stations and convenience stores.
 - **HTGC** lends to venture-backed technology and life science companies, so its risks differ from MAIN's.
 - **VMRK** (Vivmark Residential) formed in August 2026 when Equity Residential (EQR) merged with AvalonBay. Its growth figure compares against AvalonBay alone, and it has little history as one company.
+
+- **PSA or CUBE:** Public Storage is the largest self-storage company, with less debt and a lower payout. CUBE is the default because its dividend is higher and still rising, while PSA has paid the same $3.00 a quarter since 2023. Both are growing slowly: CUBE's cash flow per share for the first nine months of 2026 was slightly below 2025.
 
 ## Left out on purpose
 

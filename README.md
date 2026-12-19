@@ -30,7 +30,7 @@ It aims for long-term growth with rising income, not guaranteed market-beating r
 | ENFR | Energy infrastructure | 5% |
 | O, MAIN, MAA, VICI, CUBE | Four REITs and a BDC, one per type | 15% together |
 
-The mix is the same for a Roth or a Traditional IRA, and you can change the weights during setup. The defaults are one person's choice, not a recommendation. **The REITs and BDC are swappable.** [universe.json](universe.json) lists screened candidates for each type, such as NNN or ADC instead of O. Choose with `uv run setup_wizard.py --step picks`.
+The mix is the same for a Roth or a Traditional IRA, and you can change the weights during setup. The defaults are one person's choice, not a recommendation. **The REITs and BDC are swappable.** [universe.json](universe.json) lists screened candidates for each type, such as NNN instead of O, or Public Storage instead of CUBE. The defaults are what the owner chose to buy; yours can differ. Choose with `uv run setup_wizard.py --step picks`.
 
 [Why these holdings](docs/WHY_THESE_HOLDINGS.md) explains each pick and what was left out on purpose.
 

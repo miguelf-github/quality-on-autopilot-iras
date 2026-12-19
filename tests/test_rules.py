@@ -247,7 +247,7 @@ class Tests(unittest.TestCase):
                     wizard.step_contributions()
                     answer(*["y"] * 3, "y", "n", "y", *[""] * 3)
                     wizard.step_reviews()
-                    answer("nope", "nnn", "", "")  # net lease, then keep the BDC and apartments
+                    answer("nope", "nnn", "", "", "psa")  # keep the BDC and apartments
                     wizard.step_picks()
                     answer("off", "")
                     wizard.step_drip()
@@ -259,7 +259,7 @@ class Tests(unittest.TestCase):
                 roth, trad = bot.load_config("roth"), bot.load_config("traditional")
             self.assertEqual(roth["contributions"][years[0]]["made"], 7000)
             picks = roth["stocks"]["list"]
-            self.assertEqual(list(picks), ["NNN", "MAIN", "MAA", "VICI", "CUBE"])
+            self.assertEqual(list(picks), ["NNN", "MAIN", "MAA", "VICI", "PSA"])
             self.assertEqual((picks["NNN"]["share"], picks["NNN"]["type"]), (.3, "Net lease"))
             self.assertEqual(bot.review_problem(picks["NNN"], 100, TODAY), "not reviewed yet")
             self.assertIn("dividend_covered", bot.review_problem(roth["stocks"]["list"]["MAIN"], 100, TODAY))

@@ -109,9 +109,17 @@
           "name": "CubeSmart",
           "growing": true,
           "dividend_covered": true,
-          "balance_sheet_ok": null,
-          "facts": "FFO per share +1.5%, payout 80% of FFO, debt ratio not confirmed",
+          "balance_sheet_ok": true,
+          "facts": "FFO per share +1.5%, payout 80% of FFO, net debt about 4.8x EBITDA (calculated from its statements)",
           "source": "https://finance.yahoo.com/real-estate/articles/cubesmart-reports-third-quarter-2026-201500833.html"
+        },
+        "PSA": {
+          "name": "Public Storage",
+          "growing": true,
+          "dividend_covered": true,
+          "balance_sheet_ok": true,
+          "facts": "Core FFO per share +0.7%, payout 69% of Core FFO, net debt 3.4x EBITDA (4.7x with preferred stock); dividend flat at $3.00 a quarter since 2023",
+          "source": "https://www.sec.gov/Archives/edgar/data/0001393311/000162828026067283/psa-102626xex99_1.htm"
         }
       }
     }
