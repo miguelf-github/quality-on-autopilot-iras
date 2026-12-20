@@ -12,7 +12,7 @@ import os
 import sys
 import tempfile
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -284,9 +284,8 @@ class Tests(unittest.TestCase):
                     answers.side_effect = replies
                 with mock.patch.object(wizard, "ACCOUNT", "roth"):
                     wizard.create_files()
-                    answer("n", "7000", "ignored")
-                    years = [y for y in DEFAULT["contributions"] if int(y) >= TODAY.year - 1]
-                    answer("n", *[x for _ in years for x in ("", "7000")])
+                    years = [str(y) for y in bot.tax_years(TODAY)]
+                    answer(*[x for _ in years for x in ("", "7000")])
                     wizard.step_contributions()
                     answer(*["y"] * 3, "y", "n", "y", *[""] * 3)
                     wizard.step_reviews()
@@ -304,11 +303,83 @@ class Tests(unittest.TestCase):
             picks = roth["stocks"]["list"]
             self.assertEqual(list(picks), ["NNN", "MAIN", "MAA", "VICI", "PSA"])
             self.assertEqual((picks["NNN"]["share"], picks["NNN"]["type"]), (.3, "Net lease"))
-            self.assertEqual(bot.review_problem(picks["NNN"], 100, TODAY), "not reviewed yet")
-            self.assertIn("dividend_covered", bot.review_problem(roth["stocks"]["list"]["MAIN"], 100, TODAY))
+            self.assertEqual(bot.review_problem(picks["NNN"], 130, TODAY), "not reviewed yet")
+            self.assertIn("dividend_covered", bot.review_problem(roth["stocks"]["list"]["MAIN"], 130, TODAY))
             self.assertIs(roth["drip"], False)
             self.assertEqual(roth["targets"]["SPYM"], .25)
             self.assertEqual((trad["targets"]["SPYM"], trad["targets"]["AVUV"], trad["drip"]), (.4, None, True))
+
+    def test_wash_sale_window(self):
+        def blocks(days_from_sale, symbol="schd"):
+            sold = (TODAY - timedelta(days=days_from_sale)).isoformat()
+            return bot.wash_sale_blocks([{"symbol": symbol, "sold": sold}], ["SPYM", "SCHD"], TODAY)
+        for days in (-30, -1, 0, 10, 30):  # 30 days before (a planned sale) to 30 days after
+            self.assertIn("SCHD", blocks(days), days)
+        for days in (-31, 31):
+            self.assertEqual(blocks(days), {}, days)
+        self.assertEqual(blocks(10)["SCHD"], TODAY + timedelta(days=20))
+        self.assertEqual(blocks(10, symbol="VOO"), {})  # not in the plan
+
+    def test_wash_sale_blocks_buys_but_not_the_rest_of_the_plan(self):
+        sold = (TODAY - timedelta(days=10)).isoformat()
+        cfg = config(wash_sales=[{"symbol": "SCHD", "sold": sold}])
+        api = FakeApi(cash="1005", holdings={"SCHD": 100})
+        text = go(api, cfg)
+        self.assertNotIn("SCHD", bought(api))
+        self.assertAlmostEqual(sum(bought(api).values()), 1000, delta=.12)  # its share goes elsewhere
+        self.assertIn(f"NOT BUYING SCHD until {TODAY + timedelta(days=21)}", text)
+        self.assertIn("turn it off", text)
+        self.assertRegex(text, r"SCHD\s+100\.0\s+20\.0")  # still counted and still has its target
+        old = (TODAY - timedelta(days=31)).isoformat()
+        api = FakeApi(cash="1005")
+        self.assertNotIn("wash sale", go(api, config(wash_sales=[{"symbol": "SCHD", "sold": old}])))
+        self.assertIn("SCHD", bought(api))
+
+    def test_wash_sale_entries_are_checked(self):
+        for bad in ({"symbol": "SCHD"}, {"symbol": "SCHD", "sold": "12/01/2026"}, {"symbol": "", "sold": "2026-12-01"}):
+            with self.assertRaisesRegex(bot.BotError, "wash_sales"):
+                bot.validate(config(wash_sales=[bad]))
+        bot.validate({k: v for k, v in config().items() if k != "wash_sales"})  # older configs still work
+
+    def test_wizard_wash_sales_step(self):
+        old, recent = (TODAY - timedelta(days=40)).isoformat(), (TODAY - timedelta(days=5)).isoformat()
+        cfg = config(wash_sales=[{"symbol": "QQQM", "sold": old}, {"symbol": "SCHD", "sold": recent}])
+        planned = (TODAY + timedelta(days=10)).isoformat()
+        answers = ["voo", "avuv", "soon", "avuv", planned, ""]  # VOO isn't in the plan; one bad date
+        with mock.patch.object(wizard, "load", return_value=cfg), mock.patch.object(wizard, "save_config"), \
+                mock.patch("builtins.print"), mock.patch("builtins.input", side_effect=answers):
+            wizard.step_wash_sales()
+        self.assertEqual(cfg["wash_sales"], [{"symbol": "SCHD", "sold": recent}, {"symbol": "AVUV", "sold": planned}])
+
+    def test_allocate_with_everything_skipped_or_above_target(self):
+        self.assertEqual(bot.allocate(100, {}, {"A": .5, "B": .5}, skip={"A", "B"}), {})
+        got = bot.allocate(100, {"A": 0, "B": 1000}, {"A": .9, "B": .1}, skip={"A"})
+        self.assertEqual(got, {"B": 100})
+
+    def test_wizard_adds_missing_years_from_the_last_limit(self):
+        add = wizard.add_tax_years
+        years, added = add({"2026": {"limit": 7500, "made": 7000}}, date(2028, 2, 1))
+        self.assertEqual(list(years), ["2026", "2027", "2028"])
+        self.assertEqual((years["2028"], added), ({"limit": 7500, "made": None}, {2027: 2026, 2028: 2027}))
+        years, added = add({"2026": {"limit": 8600, "made": 0}, "2027": {"limit": 8600, "made": 0}}, date(2028, 5, 1))
+        self.assertEqual((list(years), added), (["2026", "2027", "2028"], {2028: 2027}))
+        self.assertEqual(add({}, date(2028, 5, 1))[0], {"2028": {"limit": None, "made": None}})
+        cfg = config()
+        with mock.patch.object(wizard, "today", return_value=date(2028, 2, 1)), \
+                mock.patch.object(wizard, "load", return_value=cfg), mock.patch.object(wizard, "save_config"), \
+                mock.patch("builtins.print"), mock.patch("builtins.input", side_effect=["", "6000", "8000", "250"]):
+            wizard.step_contributions()
+        self.assertEqual(cfg["contributions"]["2027"], {"limit": 7500, "made": 6000})
+        self.assertEqual(cfg["contributions"]["2028"], {"limit": 8000, "made": 250})
+        text = " ".join(bot.contribution_lines(cfg, date(2028, 2, 1)))
+        self.assertNotIn("not entered", text)
+        self.assertIn("$7,750 left", text)
+
+    def test_review_window_spans_the_year_end_report(self):
+        self.assertEqual(DEFAULT["stocks"]["review_max_age_days"], 130)
+        q3 = {"reviewed": "2026-11-01", **dict.fromkeys(bot.REVIEW_CHECKS, True)}
+        self.assertIsNone(bot.review_problem(q3, 130, date(2027, 3, 5)))  # 10-K filed late Feb
+        self.assertEqual(bot.review_problem(q3, 130, date(2027, 3, 12)), "review is 131 days old")
 
 
 if __name__ == "__main__":

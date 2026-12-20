@@ -66,13 +66,13 @@ uv run setup_wizard.py --check         # what needs attention
 
 Each run plans to invest all the cash except a small buffer. A new Alpaca paper account starts with a large practice balance, and the first `--execute` invests it. To use smaller amounts, set a limit with `uv run setup_wizard.py --step amount`.
 
-Keep it current with `uv run setup_wizard.py --step ...`: `contributions` whenever you contribute, `valuations` monthly, `picks` and `reviews` each quarter. See [docs/SCHEDULE.md](docs/SCHEDULE.md).
+Keep it current with `uv run setup_wizard.py --step ...`: `contributions` whenever you contribute, `wash_sales` after a loss sale in a taxable account, `valuations` monthly, `picks` and `reviews` each quarter. See [docs/SCHEDULE.md](docs/SCHEDULE.md).
 
 ## IRA rules to know
 
-- **Contribution limit:** $7,500 for 2026 and 2027, or $8,600 if you're 50 or older, across all your IRAs together. The bot shows what's left from the numbers you enter. It can't see your accounts or check your eligibility.
+- **Contribution limit:** $7,500 for 2026 and 2027, or $8,600 if you're 50 or older, across all your IRAs together ([IRS, November 2026](https://www.irs.gov/newsroom/401k-limit-increases-to-25500-for-2027-ira-limit-remains-7500)). The limit can change each year, so confirm it at irs.gov. When a new year starts, `--step contributions` adds it with last year's limit for you to check. The bot shows what's left from the numbers you enter. It can't see your accounts or check your eligibility.
 - **Roth income limit:** above a certain income you can contribute less, or nothing, to a Roth. Check [irs.gov](https://www.irs.gov/retirement-plans/roth-iras).
-- **Wash sales:** if you sell something at a loss in a taxable account and buy it in an IRA within 30 days before or after, including through DRIP, you can lose that tax loss for good.
+- **Wash sales:** if you sell something at a loss in a taxable account and buy it in an IRA within 30 days before or after, including through DRIP, you can lose that tax loss for good. List those sales, or planned ones, with `uv run setup_wizard.py --step wash_sales` and the bot won't buy those holdings in that window. It can't see your other accounts or switch off DRIP, so do that yourself.
 
 The full rules are in [docs/STRATEGY.md](docs/STRATEGY.md). AI agents should follow [AGENTS.md](AGENTS.md).
 

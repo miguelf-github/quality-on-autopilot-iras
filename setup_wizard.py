@@ -21,6 +21,7 @@ import bot
 
 ROOT = Path(__file__).resolve().parent
 ACCOUNT = "roth"  # set by main()
+REVIEW_DAYS = 130  # the default in config.example.json
 QUESTIONS = {
     "reit": {
         "growing": "Is cash flow per share (FFO or AFFO) growing?",
@@ -168,19 +169,69 @@ def step_weights():
     save_config(cfg)
 
 
+def add_tax_years(contributions, day):
+    """Add each year you can still contribute for, starting from the latest limit entered."""
+    added = []
+    for year in bot.tax_years(day):
+        if str(year) not in contributions:
+            known = [int(y) for y in contributions]
+            earlier = [y for y in known if y < year] or known
+            source = max(earlier) if earlier else None
+            limit = contributions[str(source)]["limit"] if source else None
+            contributions[str(year)] = {"limit": limit, "made": None}
+            added.append((year, source))
+    return dict(sorted(contributions.items())), dict(added)
+
+
 def step_contributions():
     cfg = load()
     print("  The yearly limit covers ALL your traditional and Roth IRAs together, at every broker.")
     print("  Rollovers don't count. For a Roth, your income must also be under the IRS limit.")
-    older = ask("Will you be 50 or older by the end of this year? y/n", "n").lower().startswith("y")
-    for year, c in cfg["contributions"].items():
-        if int(year) < today().year - 1:
+    print("  The limit can change each year, so check irs.gov. For 2026 and 2027 it is $7,500,")
+    print("  or $8,600 if you're 50 or older by the end of the year.")
+    cfg["contributions"], added = add_tax_years(cfg["contributions"], today())
+    for year in bot.tax_years(today()):
+        c = cfg["contributions"][str(year)]
+        note = f"copied from {added[year]}, so check irs.gov" if added.get(year) else "check irs.gov"
+        while (limit := ask_number(f"{year} limit in dollars ({note})",
+                                   "" if c["limit"] is None else f"{c['limit']:g}")) is None:
+            print("  The limit is needed to track what's left.")
+        c["limit"] = limit
+        c["made"] = ask_number(f"Contributed so far for {year}, all IRAs (Enter if unsure)",
+                               "" if c["made"] is None else f"{c['made']:g}")
+    save_config(cfg)
+
+
+def plan_symbols(cfg):
+    return [*cfg["targets"], *cfg["stocks"]["list"]]
+
+
+def step_wash_sales():
+    cfg = load()
+    print("  If you sell something at a loss in a taxable account and buy it in any account, this IRA")
+    print("  included, within 30 days before or after, you can lose that tax loss for good.")
+    print("  Dividends reinvested by DRIP count as buying, in the taxable account too.")
+    print("  List each holding of this plan you sold, or plan to sell, at a loss outside your IRAs.")
+    print("  If what you sold tracks the same index as one of these holdings (VOO and SPYM, say),")
+    print("  list that holding too, to be safe. The bot won't buy them while the 30 days last.")
+    sales = cfg.get("wash_sales", [])
+    kept = [x for x in sales if (today() - bot.date.fromisoformat(x["sold"])).days <= bot.WASH_SALE_DAYS]
+    if len(kept) < len(sales):
+        print(f"  Removed {len(sales) - len(kept)} that ended more than 30 days ago.")
+    for x in kept:
+        print(f"    {x['symbol']}  loss sale {x['sold']}")
+    while symbol := ask("Symbol to add (Enter when done)").upper():
+        if symbol not in plan_symbols(cfg):
+            print(f"  {symbol} isn't in this plan, so the bot never buys it anyway.")
             continue
-        c["limit"] = (ask_number(f"{year} limit in dollars (check irs.gov)", f"{8600 if older else 7500}")
-                      or c["limit"])
-        made = ask_number(f"Contributed so far for {year}, all IRAs (Enter if unsure)",
-                          "" if c["made"] is None else f"{c['made']:g}")
-        c["made"] = made
+        sold = ask("Date of the loss sale, YYYY-MM-DD (a future date for a planned sale)", today().isoformat())
+        try:
+            bot.date.fromisoformat(sold)
+        except ValueError:
+            print("  Use a date like 2026-12-01.")
+            continue
+        kept.append({"symbol": symbol, "sold": sold})
+    cfg["wash_sales"] = kept
     save_config(cfg)
 
 
@@ -316,6 +367,11 @@ def check():
     for s in stocks:
         if why := bot.review_problem(group["list"][s], group["review_max_age_days"], today()):
             print(f"  [note] {s} won't be bought: {why}")
+    if group["review_max_age_days"] < REVIEW_DAYS:
+        print(f"  [note] reviews expire after {group['review_max_age_days']} days. The year-end report can come more\n"
+              f"         than that after the third-quarter one; {REVIEW_DAYS} is the new default (review_max_age_days)")
+    for s, until in bot.wash_sale_blocks(cfg.get("wash_sales", []), [*funds, *stocks], today()).items():
+        print(f"  [note] {s} won't be bought through {until}: wash sale window. Turn off DRIP for it until then.")
     for text in bot.contribution_lines(cfg, today()):
         print(f"  [note] {text}")
     print(f"\n  {'Ready.' if not problems else f'{problems} to fix.'}")
@@ -326,6 +382,7 @@ STEPS = {"mode": ("Practice or real", step_mode), "keys": ("Alpaca paper keys", 
          "holdings": ("Your IRA's holdings", step_holdings),
          "weights": ("Target weights", step_weights),
          "contributions": ("Contribution limit", step_contributions),
+         "wash_sales": ("Losses in a taxable account (wash sales)", step_wash_sales),
          "drip": ("Dividend reinvestment (DRIP)", step_drip),
          "amount": ("Limit per run (optional)", step_amount), "valuations": ("Valuations (monthly)", step_valuations),
          "picks": ("REIT and BDC picks", step_picks),

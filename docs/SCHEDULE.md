@@ -2,7 +2,8 @@
 
 | When | What |
 |---|---|
-| Each contribution | `uv run setup_wizard.py --step contributions`, then `uv run bot.py` |
+| Each contribution | `uv run setup_wizard.py --step contributions`, then `uv run bot.py`. In a new year it adds that year; check the limit at irs.gov |
+| After a loss sale in a taxable account, or before a planned one | `uv run setup_wizard.py --step wash_sales` |
 | Monthly | `uv run setup_wizard.py --step valuations` |
 | After quarterly reports | `uv run setup_wizard.py --step reviews`, and `--step picks` if one fails |
 | Once a year | `uv run bot.py --rebalance`, if you want to trim |

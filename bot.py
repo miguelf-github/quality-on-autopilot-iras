@@ -21,7 +21,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
 
@@ -33,6 +33,7 @@ MIN_ORDER = 1.0  # Alpaca's minimum dollar amount for a fractional order
 FULL_TILT_GAP = 0.20
 MAX_HOLDINGS_AGE_HOURS = 24
 REVIEW_CHECKS = ("growing", "dividend_covered", "balance_sheet_ok")
+WASH_SALE_DAYS = 30
 ACCOUNTS = ("roth", "traditional")
 
 ENV_KEYS = ("ACCOUNT", "MODE", "ALPACA_API_KEY", "ALPACA_SECRET_KEY")
@@ -111,6 +112,13 @@ def validate(cfg):
     cap = cfg["max_per_run"]
     if (cap is not None and cap <= 0) or cfg["cash_buffer"] < 0:
         raise BotError("max_per_run must be positive or null, and cash_buffer not negative")
+    for sale in cfg.get("wash_sales", []):
+        if not str(sale.get("symbol") or "").strip():
+            raise BotError("every wash_sales entry needs a symbol")
+        try:
+            date.fromisoformat(sale["sold"])
+        except (KeyError, TypeError, ValueError):
+            raise BotError(f"wash_sales: {sale.get('symbol')} needs a sold date like 2026-12-01")
 
 
 def review_problem(review, max_age_days, today):
@@ -124,6 +132,28 @@ def review_problem(review, max_age_days, today):
         return f"review is {age} days old"
     failed = [c for c in REVIEW_CHECKS if review[c] is not True]
     return "failed " + ", ".join(failed) if failed else None
+
+
+def wash_sale_blocks(sales, symbols, today):
+    """Symbols that can't be bought today because of a loss sale in a taxable account.
+
+    Buying within 30 days before or after that sale, in any account and including
+    through DRIP, can cancel the tax loss. A planned sale can be entered with a future
+    date, which protects the 30 days before it. Returns {symbol: last blocked day}.
+    """
+    blocks = {}
+    for sale in sales:
+        s = sale["symbol"].strip().upper()
+        sold = date.fromisoformat(sale["sold"])
+        if s in symbols and abs((today - sold).days) <= WASH_SALE_DAYS:
+            until = sold + timedelta(days=WASH_SALE_DAYS)
+            blocks[s] = max(until, blocks.get(s, until))
+    return blocks
+
+
+def tax_years(today):
+    """Years you can still contribute for: last year's counts until the April 15 deadline."""
+    return [today.year] if (today.month, today.day) > (4, 15) else [today.year - 1, today.year]
 
 
 def same_type(universe, kind_of_business, symbol):
@@ -191,12 +221,19 @@ def tilted_targets(targets, cheap, max_tilt):
     return {s: w / total for s, w in raw.items()}
 
 
-def allocate(amount, holdings, targets):
-    """Split amount across funds in proportion to how far each is below target."""
+def allocate(amount, holdings, targets, skip=()):
+    """Split amount across funds in proportion to how far each is below target.
+
+    Symbols in `skip` keep their target and holdings but get no money this run.
+    """
     if amount < MIN_ORDER:
         return {}
     total = amount + sum(holdings.get(s, 0) for s in targets)
-    gaps = {s: max(0.0, w * total - holdings.get(s, 0)) for s, w in targets.items()}
+    gaps = {s: max(0.0, w * total - holdings.get(s, 0)) for s, w in targets.items() if s not in skip}
+    if not gaps:
+        return {}
+    if not sum(gaps.values()):  # everything buyable is at or above target
+        gaps = {s: targets[s] for s in gaps}
     while gaps:
         gap_sum = sum(gaps.values())
         orders = {s: amount * g / gap_sum for s, g in gaps.items()}
@@ -224,9 +261,8 @@ def trims(amount, holdings, targets, band):
 
 def contribution_lines(cfg, today):
     """What's left of the IRS limit. Last year's counts until the April 15 deadline."""
-    years = [today.year] if (today.month, today.day) > (4, 15) else [today.year - 1, today.year]
     lines = []
-    for year in years:
+    for year in tax_years(today):
         c = cfg["contributions"].get(str(year))
         if not c or c["made"] is None:
             lines.append(f"{year} contributions: not entered (setup_wizard.py --step contributions)")
@@ -389,7 +425,8 @@ def run(cfg, api, execute, simulate=None, out=print, rebalance=False):
     sells = {s: min(v, round(owned.get(s, 0), 2)) for s, v in sells.items()
              if min(v, owned.get(s, 0)) >= MIN_ORDER}
     after = {s: v - sells.get(s, 0) for s, v in holdings.items()}
-    buys = allocate(amount + sum(sells.values()), after, tilted)
+    wash = wash_sale_blocks(cfg.get("wash_sales", []), symbols, today)
+    buys = allocate(amount + sum(sells.values()), after, tilted, skip=wash)
 
     held = sum(holdings.values())
     out(f"\n{account.title()} IRA   Holdings ${held:,.2f}   Investing ${amount:,.2f}\n")
@@ -417,6 +454,12 @@ def run(cfg, api, execute, simulate=None, out=print, rebalance=False):
             if options:
                 out(f"  Same type, passed the {universe['quarter']} screen: {', '.join(options)} "
                     "(swap with setup_wizard.py --step picks)")
+    for s, until in wash.items():
+        out(f"NOT BUYING {s} until {until + timedelta(days=1)}: it's within 30 days of a loss sale "
+            "in a taxable account, and buying it here could cancel that loss (wash sale)")
+    if wash:
+        out(f"  If DRIP is on for {', '.join(wash)} in this IRA, turn it off until then: "
+            "a reinvested dividend counts as a purchase")
     for s, held_others in stand_ins.items():
         for o, value in held_others.items():
             out(f"{o}: your ${value:,.2f} counts toward {s}'s target (same type)")
