@@ -11,7 +11,7 @@
   "stocks": {
     "target": 0.15,
     "max_each": 0.05,
-    "review_max_age_days": 100,
+    "review_max_age_days": 130,
     "list": {
       "O": {
         "type": "Net lease",
@@ -78,6 +78,7 @@
   "max_per_run": null,
   "cash_buffer": 5,
   "rebalance_band": 0.25,
+  "wash_sales": [],
   "contributions": {
     "2026": {
       "limit": 7500,
